@@ -42,6 +42,9 @@ function loadEnv() {
       database: process.env.DB_NAME,
       user: process.env.DB_USER,
       password: process.env.DB_PASS,
+      // Postgres do nhà cung cấp quản lý (Supabase/Render/Neon) bắt buộc SSL khi
+      // kết nối từ ngoài. Local để trống hoặc `false`, production đặt `DB_SSL=true`.
+      ssl: process.env.DB_SSL === 'true',
     },
   };
 }

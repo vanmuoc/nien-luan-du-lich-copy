@@ -8,6 +8,9 @@ const pool = new Pool({
   database: env.db.database,
   user: env.db.user,
   password: env.db.password,
+  // SSL chỉ bật khi DB_SSL=true (Supabase). Chứng chỉ do nhà cung cấp cấp và
+  // không có CA gốc trong image Node nên bỏ kiểm tra chuỗi chứng chỉ.
+  ...(env.db.ssl ? { ssl: { rejectUnauthorized: false } } : {}),
 });
 
 let connected = false;
