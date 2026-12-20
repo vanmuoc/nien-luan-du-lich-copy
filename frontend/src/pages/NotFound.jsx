@@ -8,10 +8,10 @@ const NotFound = () => {
       <h2>Trang không tồn tại!</h2>
       <p>Đường dẫn bạn truy cập không hợp lệ hoặc đã bị gỡ bỏ.</p>
       <Link
-        to="/admin/login"
+        to="/phong"
         style={{ color: "blue", textDecoration: "underline" }}
       >
-        Quay lại trang Đăng nhập
+        Về danh sách phòng
       </Link>
     </div>
   );

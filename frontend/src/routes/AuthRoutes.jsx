@@ -3,7 +3,8 @@ import { lazy } from "react";
 import { Navigate, Route } from "react-router-dom";
 import { lazyPage } from "./lazyPage";
 
-// Trang đăng nhập/đăng ký: tách chunk riêng (FE-LZY-01)
+// Cổng chọn vai trò + trang đăng nhập/đăng ký: tách chunk riêng (FE-LZY-01)
+const ChonVaiTro = lazy(() => import("../pages/auth/ChonVaiTro"));
 const AdminLogin = lazy(() => import("../pages/auth/admin/Login"));
 const AdminRegister = lazy(() => import("../pages/auth/admin/Register"));
 const HotelLogin = lazy(() => import("../pages/auth/hotel/Login"));
@@ -16,6 +17,9 @@ const CustomerRegister = lazy(() => import("../pages/khachhang/Register"));
 const AuthRoutes = () => {
   return (
     <>
+      {/* --- CHỌN VAI TRÒ (mở từ nút "Đăng nhập" ở header) --- */}
+      <Route path="/chon-vai-tro" element={lazyPage(ChonVaiTro)} />
+
       {/* --- ADMIN --- */}
       <Route path="/admin/login" element={lazyPage(AdminLogin)} />
       <Route path="/admin/register" element={lazyPage(AdminRegister)} />

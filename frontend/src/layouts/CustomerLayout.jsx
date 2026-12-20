@@ -48,7 +48,7 @@ const CustomerLayout = () => {
         className="sticky top-0 z-40 border-b border-outline-variant/70 bg-surface-container-lowest/95 backdrop-blur"
       >
         <div className="flex w-full flex-wrap items-center gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8">
-          <Link to="/" className="flex min-w-0 items-center gap-2" title="Về trang chọn vai trò đăng nhập">
+          <Link to="/phong" className="flex min-w-0 items-center gap-2" title="Về danh sách phòng">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary">
               <span className="material-symbols-outlined text-[20px]">travel_explore</span>
             </span>
@@ -103,7 +103,7 @@ const CustomerLayout = () => {
             ) : (
               <>
                 <Link
-                  to="/login"
+                  to="/chon-vai-tro"
                   className="rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-on-surface transition hover:bg-surface-container-low"
                 >
                   Đăng nhập
@@ -146,7 +146,7 @@ const CustomerLayout = () => {
                 </Link>
               </li>
               <li>
-                <Link to="/login" className="hover:text-primary">
+                <Link to="/chon-vai-tro" className="hover:text-primary">
                   Đăng nhập
                 </Link>
               </li>
