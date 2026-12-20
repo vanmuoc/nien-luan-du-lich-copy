@@ -6,6 +6,11 @@ const multer = require('multer');
 
 const { AppError } = require('../shared/errors/AppError');
 const { removeUploadedFile } = require('../shared/utils/fileStorage');
+const {
+  isEnabled: isStorageEnabled,
+  putObject,
+  deleteObject,
+} = require('../shared/utils/supabaseStorage');
 
 // BE-UP-02: tối đa 5MB/ảnh, chỉ nhận jpeg/png/webp
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -22,6 +27,84 @@ const DOCUMENT_MIME = [
 const DOCUMENT_EXT = /^\.(pdf|docx|xlsx)$/i;
 const IMAGE_FIELDS = ['hinhAnh'];
 const DOCUMENT_FIELDS = ['tepDinhKem'];
+
+/** Gom mọi tệp multer đã ghi của request, dùng được cho `single`, `array`, `fields`. */
+const collectUploadedFiles = (req) => {
+  const files = [];
+  if (req.file) files.push(req.file);
+  Object.values(req.files || {}).forEach((value) => {
+    if (Array.isArray(value)) files.push(...value);
+    else if (value) files.push(value);
+  });
+  return files;
+};
+
+/**
+ * Đẩy tệp vừa ghi ra đĩa lên Supabase Storage rồi xoá bản tạm (BE-UP-06).
+ *
+ * Đường dẫn nghiệp vụ vẫn là `/uploads/<folder>/<file>` — `server.js` chuyển hướng
+ * 302 sang URL công khai của bucket khi đĩa không còn tệp, nên ảnh sống qua lần
+ * Render restart. Lỗi Storage thì trả 502 và dọn sạch cả object lẫn tệp tạm, không
+ * để lại bản ghi trỏ tới tệp không tồn tại.
+ *
+ * @param {string} folder thư mục con của bucket, ví dụ 'logos'
+ */
+const pushToSupabase = (folder) => async (req, res, next) => {
+  if (!isStorageEnabled()) return next();
+
+  const files = collectUploadedFiles(req);
+  if (!files.length) return next();
+
+  const pushed = [];
+
+  try {
+    for (const file of files) {
+      const key = `${folder}/${file.filename}`;
+      await putObject(file, key);
+      pushed.push(key);
+      try {
+        fs.unlinkSync(file.path);
+      } catch {
+        // Tệp đã bị dọn ở bước trước — bỏ qua.
+      }
+    }
+    return next();
+  } catch (error) {
+    await Promise.all(pushed.map((key) => deleteObject(key)));
+    files.forEach((file) => {
+      try {
+        fs.unlinkSync(file.path);
+      } catch {
+        // Bỏ qua: tệp không còn.
+      }
+    });
+    console.error('[STORAGE] Không đẩy được tệp lên Supabase:', error.message);
+    return next(new AppError('STORAGE_ERROR', 502, 'Không lưu được tệp lên kho lưu trữ'));
+  }
+};
+
+/**
+ * Bọc multer để tệp vừa ghi luôn được đẩy lên Storage. Giữ nguyên cách dùng ở route
+ * (`.single()`, `.array()`, `.fields()`), nên không phải sửa file route nào.
+ *
+ * @param {import('multer').Multer} instance
+ * @param {string} folder
+ */
+const withStorage = (instance, folder) => {
+  const wrap = (handler) => (req, res, next) =>
+    handler(req, res, (error) => {
+      if (error) return next(error);
+      return pushToSupabase(folder)(req, res, next);
+    });
+
+  return {
+    single: (field) => wrap(instance.single(field)),
+    array: (field, maxCount) => wrap(instance.array(field, maxCount)),
+    fields: (fields) => wrap(instance.fields(fields)),
+    none: () => wrap(instance.none()),
+    any: () => wrap(instance.any()),
+  };
+};
 
 /**
  * Tạo middleware upload ảnh cho một thư mục con của `public/uploads`
@@ -42,18 +125,21 @@ function createImageUpload(folder, prefix) {
     },
   });
 
-  return multer({
-    storage,
-    limits: { fileSize: MAX_FILE_SIZE },
-    fileFilter: (req, file, cb) => {
-      const validMime = ALLOWED_MIME.includes(file.mimetype);
-      const validExt = ALLOWED_EXT.test(path.extname(file.originalname));
-      if (validMime && validExt) return cb(null, true);
-      return cb(
-        new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép ảnh jpeg, png hoặc webp')
-      );
-    },
-  });
+  return withStorage(
+    multer({
+      storage,
+      limits: { fileSize: MAX_FILE_SIZE },
+      fileFilter: (req, file, cb) => {
+        const validMime = ALLOWED_MIME.includes(file.mimetype);
+        const validExt = ALLOWED_EXT.test(path.extname(file.originalname));
+        if (validMime && validExt) return cb(null, true);
+        return cb(
+          new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép ảnh jpeg, png hoặc webp')
+        );
+      },
+    }),
+    folder
+  );
 }
 
 /**
@@ -77,33 +163,36 @@ function createAttachmentUpload(folder, prefix) {
     },
   });
 
-  return multer({
-    storage,
-    limits: { fileSize: MAX_DOCUMENT_SIZE, files: 10 },
-    fileFilter: (req, file, cb) => {
-      const ext = path.extname(file.originalname);
+  return withStorage(
+    multer({
+      storage,
+      limits: { fileSize: MAX_DOCUMENT_SIZE, files: 10 },
+      fileFilter: (req, file, cb) => {
+        const ext = path.extname(file.originalname);
 
-      if (IMAGE_FIELDS.includes(file.fieldname)) {
-        if (ALLOWED_MIME.includes(file.mimetype) && ALLOWED_EXT.test(ext)) {
-          return cb(null, true);
+        if (IMAGE_FIELDS.includes(file.fieldname)) {
+          if (ALLOWED_MIME.includes(file.mimetype) && ALLOWED_EXT.test(ext)) {
+            return cb(null, true);
+          }
+          return cb(
+            new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép ảnh jpeg, png hoặc webp')
+          );
         }
-        return cb(
-          new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép ảnh jpeg, png hoặc webp')
-        );
-      }
 
-      if (DOCUMENT_FIELDS.includes(file.fieldname)) {
-        if (DOCUMENT_MIME.includes(file.mimetype) && DOCUMENT_EXT.test(ext)) {
-          return cb(null, true);
+        if (DOCUMENT_FIELDS.includes(file.fieldname)) {
+          if (DOCUMENT_MIME.includes(file.mimetype) && DOCUMENT_EXT.test(ext)) {
+            return cb(null, true);
+          }
+          return cb(
+            new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép tệp PDF, DOCX hoặc XLSX')
+          );
         }
-        return cb(
-          new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Chỉ cho phép tệp PDF, DOCX hoặc XLSX')
-        );
-      }
 
-      return cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Trường tệp không hợp lệ'));
-    },
-  });
+        return cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Trường tệp không hợp lệ'));
+      },
+    }),
+    folder
+  );
 }
 
 /**
@@ -177,4 +266,5 @@ module.exports = {
   publicUrl,
   attachUploadedFile,
   cleanupUploadedFiles,
+  pushToSupabase,
 };

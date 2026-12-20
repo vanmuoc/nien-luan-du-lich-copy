@@ -6,6 +6,10 @@ const path = require('path');
 const { env } = require('./src/config/env');
 const db = require('./src/config/db');
 const { errorHandler, notFound } = require('./src/middlewares/errorHandler');
+const {
+  isEnabled: isStorageEnabled,
+  publicUrlOf,
+} = require('./src/shared/utils/supabaseStorage');
 
 // ===== AUTH (public: login/register) =====
 const sanAuthRoutes = require('./src/routes/san/authRoutes');
@@ -69,8 +73,22 @@ const app = express();
 
 app.disable('x-powered-by'); // SEC-02
 
-// Ảnh tĩnh đã upload
-app.use('/uploads', express.static(path.join(__dirname, 'public/uploads')));
+// Ảnh tĩnh đã upload: ảnh cũ nằm trong `public/uploads` (đi kèm repo); ảnh mới
+// được đẩy lên Supabase Storage nên bản đĩa không còn — chuyển hướng 302 sang URL
+// công khai của bucket để link `/uploads/...` trong CSDL vẫn dùng được sau restart.
+app.use('/uploads', express.static(path.join(__dirname, 'public/uploads')), (req, res, next) => {
+  if (!isStorageEnabled()) return next();
+
+  let key;
+  try {
+    key = decodeURIComponent(req.path).replace(/^\/+/, '');
+  } catch {
+    return next();
+  }
+  if (!key) return next();
+
+  return res.redirect(302, publicUrlOf(key));
+});
 
 // CORS: dùng allowlist khi có CORS_ORIGIN, dev thì mở (SEC-01)
 if (env.corsOrigins.length) {
